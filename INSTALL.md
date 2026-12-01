@@ -6,6 +6,14 @@ On Debian, Ubuntu and derivatives
 
 Run `apt-get install backupninja`.
 
+The fork's Ubuntu 22.04 and 24.04 packages are published as `.deb` files in
+[GitHub Releases](https://github.com/koichirok/backupninja/releases). Download
+the package for the target Ubuntu version and verify it against the release's
+`SHA256SUMS`, then install it with `sudo apt install ./backupninja_..._all.deb`.
+This is not an APT repository; updates must be downloaded and installed
+separately. The package installs an hourly cron job. See
+`/usr/share/doc/backupninja/README.Debian` for how to disable it.
+
 By hand
 -------
 

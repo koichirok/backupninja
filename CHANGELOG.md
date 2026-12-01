@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2+koichirok.1] - 2026-12-01
+
+### Added
+
+- [gitlab] support GitLab backups, including container transports
+- [mysql, pgsql] support command transports for database backups
+
+### Changed
+
+- [borg] expand pruning options and support newer borg versions
+- [tests] run integration tests in disposable Docker-managed virtual machines
+
 ## [1.2.2] - 2023-02-12
 
 ### Added
