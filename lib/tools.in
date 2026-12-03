@@ -125,6 +125,7 @@ function transport_init() {
    transport_name="$transport"
    transport_host_workdir=""
    transport_host_backupdir="$hostbackupdir"
+   transport_container="$container"
    transport_cmd=()
 
    case "$transport_name" in
@@ -257,8 +258,8 @@ fi"
 }
 
 # Copy the contents of remote_path in the transport target to hostbackupdir.
-# Call this only after the backup succeeded. The files are streamed through
-# runcmd into a staging directory first and are moved into place only after
+# Call this only after the backup succeeded. The files are copied into a
+# staging directory first and are moved into place only after
 # the whole transfer succeeded, so a failed transfer leaves the previous
 # backups untouched.
 function transport_finalize() {
@@ -279,8 +280,18 @@ function transport_finalize() {
       fatal "Cannot create a staging directory in '$transport_host_backupdir'."
 
    debug "fetching $remote_path from $transport_name target to $transport_host_backupdir"
-   runcmd tar -cf - -C "$remote_path" . | \
-      tar -xf - -C "$staging" --no-same-owner --no-same-permissions
+   {
+      if [ "$transport_name" = podman ]; then
+         # Podman cp resolves relative paths from /, not the exec workdir.
+         if [[ "$remote_path" != /* ]]; then
+            remote_path=$(runcmd sh -c 'cd "$1" && pwd -P' sh "$remote_path") || exit 1
+         fi
+         # Podman 3.4 can truncate exec stdout while still returning success.
+         "${transport_cmd[0]}" cp "$transport_container:${remote_path%/}/." -
+      else
+         runcmd tar -cf - -C "$remote_path" .
+      fi
+   } | tar -xf - -C "$staging" --no-same-owner --no-same-permissions
    status=("${PIPESTATUS[@]}")
    if [ "${status[0]}" != 0 ] || [ "${status[1]}" != 0 ]; then
       rm -rf "$staging"

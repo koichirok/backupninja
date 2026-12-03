@@ -32,6 +32,9 @@ printf '%s\n' "$*" >> "$AUDIT_ROOT/runtime.log"
 case "$1" in
     version) exit 0 ;;
     config) echo database; exit 0 ;;
+    cp)
+        [ "$#" -eq 3 ] && [ "$3" = - ] || exit 90
+        exec tar -cf - -C "${2#*:}" . ;;
     exec) shift ;;
     *) exit 90 ;;
 esac
@@ -306,6 +309,15 @@ assert_credentials_cleaned() {
     [ "$status" -eq 0 ]
     gzip -t "$root/host/app.pg_dump.gz" "$root/host/globals.sql.gz"
     grep -Fq "psql|$root/work dir|target value|" "$root/commands"
+}
+
+@test "Podman cp resolves a relative backupdir in the configured exec workdir" {
+    write_action podman
+    sed -i 's|^backupdir = .*|backupdir = relative backups|' "$root/action.conf"
+    run run_handler pgsql
+    [ "$status" -eq 0 ]
+    cmp "$root/work dir/relative backups/$(hostname)-all.sql" "$root/host/$(hostname)-all.sql"
+    grep -Fxq "cp database:$root/work dir/relative backups/. -" "$root/runtime.log"
 }
 
 @test "PostgreSQL failed dump propagates status and protects target and host output" {
