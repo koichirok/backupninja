@@ -1,3 +1,11 @@
+backupninja (1.2.2+koichirok.2-1) unstable; urgency=medium
+
+  * Fetch Podman backups with podman cp to avoid truncated exec output.
+  * Honor action-level database command settings that were ignored.
+  * Allow a per-action GZIP compressor override.
+
+ -- Koichirok <koichirok@users.noreply.github.com>  Thu, 03 Dec 2026 10:24:46 +0000
+
 backupninja (1.2.2+koichirok.1-1) unstable; urgency=medium
 
   * Package the koichirok fork with GitLab and command transport support.

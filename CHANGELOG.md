@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2+koichirok.2] - 2026-12-03
+
+### Added
+
+- [mysql, pgsql] per-action GZIP setting to override the global compressor
+  path, locally and in containers
+
+### Fixed
+
+- [transport] fetch Podman backups with `podman cp` to avoid truncated `exec`
+  output on Podman 3.4.4, preserving previous host backups on copy failure
+- [mysql, pgsql] honor action-level command path settings (MYSQL, MYSQLADMIN,
+  MYSQLDUMP, MYSQLHOTCOPY, PGSQLDUMPALL, PGSQLDUMP, PSQL) that were ignored
+
 ## [1.2.2+koichirok.1] - 2026-12-01
 
 ### Added
