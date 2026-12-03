@@ -79,7 +79,7 @@ teardown_gitlab() {
     runaction
     [ "$status" -eq 0 ]
     [ "$(cat "${BN_BACKUPDIR}/gitlab-host/archive.tar")" = archive ]
-    grep -Fxq "exec -i gitlab tar -cf - -C ${GITLAB_TEST_BACKUPS} ." "${BATS_TEST_TMPDIR}/runtime.log"
+    grep -Fxq "cp gitlab:${GITLAB_TEST_BACKUPS}/. -" "${BATS_TEST_TMPDIR}/runtime.log"
 }
 
 @test "failed backup reports an error and preserves previous host files" {

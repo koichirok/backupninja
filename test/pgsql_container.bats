@@ -168,7 +168,7 @@ pgconfig() {
     cat > "${BATS_TEST_TMPDIR}/podman" <<'EOF'
 #!/bin/sh
 case "$*" in
-    *" tar -cf "*) podman "$@" | head -c 1000; exit 1 ;;
+    cp\ *) podman "$@" | head -c 1000; exit 1 ;;
 esac
 exec podman "$@"
 EOF

@@ -119,6 +119,20 @@ write_tar_runtime() {
     cat > "${BATS_TEST_TMPDIR}/bin/$1" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$TRANSPORT_LOG"
+if [ "$1" = cp ]; then
+    [ "$#" -eq 3 ] && [ "$3" = - ] || exit 90
+    source=${2#*:}
+    if [ "$FAIL_COPY" = truncated ]; then
+        tar -cf - -C "$source" . | head -c 1600
+        exit 0
+    fi
+    tar -cf - -C "$source" . || exit
+    if [ -n "$FAIL_COPY" ]; then
+        echo 'copy interrupted' >&2
+        exit 1
+    fi
+    exit 0
+fi
 [ "$1" = exec ] || exit 0
 shift
 while [[ "$1" == -* ]]; do shift; done
@@ -180,23 +194,89 @@ EOF
     [ "$(ls -A "${BATS_TEST_TMPDIR}/host")" = db.sql ]
 }
 
-@test "fetch is skipped in test mode" {
-    export TRANSPORT_LOG="${BATS_TEST_TMPDIR}/transport.log"
-    write_tar_runtime docker
+@test "Podman fetch uses configured cp instead of a broken exec stream" {
+    export TRANSPORT_LOG="${BATS_TEST_TMPDIR}/transport.log" FAIL_TAR=1
+    write_tar_runtime "podman's runtime"
+    mkdir -p "${BATS_TEST_TMPDIR}/remote dir/sub" "${BATS_TEST_TMPDIR}/host backup"
+    dd if=/dev/urandom of="${BATS_TEST_TMPDIR}/remote dir/db.sql" bs=1024 count=1024 status=none
+    echo nested > "${BATS_TEST_TMPDIR}/remote dir/sub/x.sql"
+    echo hidden > "${BATS_TEST_TMPDIR}/remote dir/.hidden"
+    echo previous > "${BATS_TEST_TMPDIR}/host backup/db.sql"
+    ln -s /etc/passwd "${BATS_TEST_TMPDIR}/remote dir/link"
     cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
 [transport]
-transport = docker
+transport = podman
+podman = ${BATS_TEST_TMPDIR}/bin/podman's runtime
+container = database
+user = postgres
+workdir = /tmp
+environment = MODE=backup
+hostbackupdir = ${BATS_TEST_TMPDIR}/host backup
+EOF
+
+    transport_init
+    warning() { echo "Warning: $*" >> "${BATS_TEST_TMPDIR}/warnings"; }
+    umask 077
+    transport_finalize "${BATS_TEST_TMPDIR}/remote dir/"
+
+    grep -Fxq "cp database:${BATS_TEST_TMPDIR}/remote dir/. -" "$TRANSPORT_LOG"
+    [ "$(wc -l < "$TRANSPORT_LOG")" -eq 1 ]
+    cmp "${BATS_TEST_TMPDIR}/remote dir/db.sql" "${BATS_TEST_TMPDIR}/host backup/db.sql"
+    [ "$(stat -c %a "${BATS_TEST_TMPDIR}/host backup/db.sql")" = 600 ]
+    [ "$(cat "${BATS_TEST_TMPDIR}/host backup/sub/x.sql")" = nested ]
+    [ "$(cat "${BATS_TEST_TMPDIR}/host backup/.hidden")" = hidden ]
+    [ ! -e "${BATS_TEST_TMPDIR}/host backup/link" ]
+    grep -q "Not installing 'link'" "${BATS_TEST_TMPDIR}/warnings"
+    [ -z "$(find "${BATS_TEST_TMPDIR}/host backup" -name '.backupninja-fetch.*' -print)" ]
+}
+
+@test "failed Podman cp discards partial files and keeps previous host backups" {
+    export TRANSPORT_LOG="${BATS_TEST_TMPDIR}/transport.log"
+    write_tar_runtime podman
+    mkdir -p "${BATS_TEST_TMPDIR}/remote" "${BATS_TEST_TMPDIR}/host"
+    dd if=/dev/zero of="${BATS_TEST_TMPDIR}/remote/db.sql" bs=1024 count=4 status=none
+    echo previous > "${BATS_TEST_TMPDIR}/host/db.sql"
+    cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
+[transport]
+transport = podman
 container = database
 hostbackupdir = ${BATS_TEST_TMPDIR}/host
 EOF
 
     transport_init
-    test=1 transport_finalize /nonexistent
+    for failure in interrupted truncated; do
+        export FAIL_COPY="$failure"
+        run transport_finalize "${BATS_TEST_TMPDIR}/remote"
 
-    [ ! -e "${BATS_TEST_TMPDIR}/host" ]
-    if grep -q tar "$TRANSPORT_LOG"; then
-        false
-    fi
+        [ "$status" -eq 2 ]
+        if [ "$failure" = interrupted ]; then
+            [[ "$output" = *"copy interrupted"* ]]
+        else
+            [[ "$output" = *"Unexpected EOF"* ]]
+        fi
+        [[ "$output" = *"previous backups were left unchanged"* ]]
+        [ "$(cat "${BATS_TEST_TMPDIR}/host/db.sql")" = previous ]
+        [ "$(ls -A "${BATS_TEST_TMPDIR}/host")" = db.sql ]
+    done
+}
+
+@test "fetch is skipped in test mode" {
+    export TRANSPORT_LOG="${BATS_TEST_TMPDIR}/transport.log"
+    for transport in docker podman; do
+        write_tar_runtime "$transport"
+        cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
+[transport]
+transport = $transport
+container = database
+hostbackupdir = ${BATS_TEST_TMPDIR}/host
+EOF
+
+        transport_init
+        test=1 transport_finalize /nonexistent
+
+        [ ! -e "${BATS_TEST_TMPDIR}/host" ]
+        [ ! -e "$TRANSPORT_LOG" ]
+    done
 }
 
 @test "shellquote protects shell metacharacters" {
