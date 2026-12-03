@@ -169,7 +169,7 @@ teardown_pgsql() {
     not_greplog "Warning:"
     gzip -tq "${BN_BACKUPDIR}/postgres-host/bntest_v11vJj.sql.gz"
     grep -q '^exec -i bntest-postgres sh -c ' "${BATS_TEST_TMPDIR}/runtime.log"
-    grep -Fxq "exec -i bntest-postgres tar -cf - -C ${BN_BACKUPDIR}/postgres-container ." \
+    grep -Fxq "cp bntest-postgres:${BN_BACKUPDIR}/postgres-container/. -" \
         "${BATS_TEST_TMPDIR}/runtime.log"
 }
 

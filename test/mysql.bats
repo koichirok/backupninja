@@ -140,7 +140,7 @@ teardown_mysql() {
     not_greplog "Warning:"
     [ "$(zgrep -c 'INSERT INTO' "${BN_BACKUPDIR}/mysql-host/sqldump/bntest_v11vJj.sql.gz")" -eq 47 ]
     grep -q '^exec -i bntest-mysql sh -c ' "${BATS_TEST_TMPDIR}/runtime.log"
-    grep -Fxq "exec -i bntest-mysql tar -cf - -C ${BN_BACKUPDIR}/mysql-container ." \
+    grep -Fxq "cp bntest-mysql:${BN_BACKUPDIR}/mysql-container/. -" \
         "${BATS_TEST_TMPDIR}/runtime.log"
 }
 
