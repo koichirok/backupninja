@@ -13,6 +13,10 @@ getconf hotcopy no
 getconf sqldump no
 getconf sqldumpoptions "--lock-tables --complete-insert --add-drop-table --quick --quote-names"
 getconf compress yes
+getconf MYSQL "$MYSQL"
+getconf MYSQLADMIN "$MYSQLADMIN"
+getconf MYSQLDUMP "$MYSQLDUMP"
+getconf MYSQLHOTCOPY "$MYSQLHOTCOPY"
 
 transport_init
 failed=0
