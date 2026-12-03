@@ -158,11 +158,11 @@ the executable's basename in its PATH. Unsupported GZIP_OPTS are dropped with
 a warning (BusyBox gzip lacks the default --rsyncable option). Set GZIP_OPTS
 to portable options such as -n in backupninja.conf to avoid that warning.
 
-The MySQL action can set MYSQL, MYSQLADMIN, MYSQLDUMP, and MYSQLHOTCOPY to
+The MySQL action can set MYSQL, MYSQLADMIN, MYSQLDUMP, MYSQLHOTCOPY, and GZIP to
 override the corresponding command paths from backupninja.conf for that
 action. Unset action values retain the global defaults.
 
-The PostgreSQL action can set PGSQLDUMPALL, PGSQLDUMP, and PSQL to override
+The PostgreSQL action can set PGSQLDUMPALL, PGSQLDUMP, PSQL, and GZIP to override
 the corresponding command paths from backupninja.conf for that action. Unset
 action values retain the global defaults.
 

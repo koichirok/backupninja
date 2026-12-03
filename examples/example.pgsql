@@ -1,5 +1,9 @@
 ### backupninja PostgreSQL config file ###
 
+# Override the global compressor for this action, locally or in a container.
+# If omitted, the GZIP setting from backupninja.conf is retained.
+# GZIP = /usr/bin/gzip
+
 ### optional command transport ###
 # Database commands normally run locally. To run them in a container, add one
 # of the following sections. backupdir is the path inside the container.

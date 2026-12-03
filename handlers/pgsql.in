@@ -10,6 +10,7 @@ getconf compress yes
 getconf PGSQLDUMPALL "$PGSQLDUMPALL"
 getconf PGSQLDUMP "$PGSQLDUMP"
 getconf PSQL "$PSQL"
+getconf GZIP "$GZIP"
 # format maps to pg_dump --format= option, old/default was plain
 getconf format plain
 
