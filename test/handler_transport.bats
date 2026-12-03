@@ -194,6 +194,15 @@ EOF
     fi
 }
 
+write_gzip_wrapper() {
+    cat > "$1" <<'EOF'
+#!/bin/sh
+printf '%s|%s\n' "$0" "$*" >> "$AUDIT_ROOT/gzip-commands"
+exec /bin/gzip "$@"
+EOF
+    chmod +x "$1"
+}
+
 run_handler() {
     # shellcheck disable=SC1090
     . "$BATS_TEST_DIRNAME/../handlers/$1"
@@ -311,6 +320,29 @@ assert_credentials_cleaned() {
     done
 }
 
+@test "MySQL action GZIP overrides inherited executable for compressed dumps" {
+    write_gzip_wrapper "$root/targetbin/inherited-gzip"
+    write_gzip_wrapper "$root/targetbin/action-gzip"
+    GZIP="$root/targetbin/inherited-gzip"
+    for transport in podman no-section; do
+        rm -rf "$root/remote" "$root/host" "$root/gzip-commands" "$root/commands"
+        write_action "$transport"
+        sed -i "1i GZIP = $root/targetbin/action-gzip" "$root/action.conf"
+        sed -i 's/compress = no/compress = yes/' "$root/action.conf"
+        run run_handler mysql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/remote/sqldump/app.sql.gz")" = 'dump contents' ]
+        [ "$(grep -Fxc "$root/targetbin/action-gzip|-n" "$root/gzip-commands")" -eq 2 ]
+        [ "$(wc -l < "$root/gzip-commands")" -eq 2 ]
+        grep -Fq "mysql|$root/work dir|target value|" "$root/commands"
+        grep -Fq "mysqladmin|$root/work dir|target value|" "$root/commands"
+        grep -Fq "mysqldump|$root/work dir|target value|" "$root/commands"
+        if [ "$transport" = podman ]; then
+            [ "$(/bin/gzip -dc "$root/host/sqldump/app.sql.gz")" = 'dump contents' ]
+        fi
+    done
+}
+
 @test "MySQL action backup and dump settings override inherited values" {
     for transport in podman no-section; do
         rm -rf "$root/action-mysql" "$root/host"
@@ -373,6 +405,27 @@ assert_credentials_cleaned() {
         [ "$status" -eq 0 ]
         grep -Fq -- "--defaults-extra-file=$root/action.cnf" "$root/commands"
         ! grep -Fq "$root/inherited.cnf" "$root/commands"
+    done
+}
+
+@test "MySQL compressed dumps retain inherited GZIP when action omits it" {
+    write_gzip_wrapper "$root/targetbin/inherited-gzip"
+    GZIP="$root/targetbin/inherited-gzip"
+    for transport in podman no-section; do
+        rm -rf "$root/remote" "$root/host" "$root/gzip-commands" "$root/commands"
+        write_action "$transport"
+        sed -i 's/compress = no/compress = yes/' "$root/action.conf"
+        run run_handler mysql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/remote/sqldump/app.sql.gz")" = 'dump contents' ]
+        [ "$(grep -Fxc "$root/targetbin/inherited-gzip|-n" "$root/gzip-commands")" -eq 2 ]
+        [ "$(wc -l < "$root/gzip-commands")" -eq 2 ]
+        grep -Fq "mysql|$root/work dir|target value|" "$root/commands"
+        grep -Fq "mysqladmin|$root/work dir|target value|" "$root/commands"
+        grep -Fq "mysqldump|$root/work dir|target value|" "$root/commands"
+        if [ "$transport" = podman ]; then
+            [ "$(/bin/gzip -dc "$root/host/sqldump/app.sql.gz")" = 'dump contents' ]
+        fi
     done
 }
 
@@ -492,6 +545,27 @@ assert_credentials_cleaned() {
     done
 }
 
+@test "PostgreSQL action GZIP overrides inherited executable for compressed dumps" {
+    write_gzip_wrapper "$root/targetbin/inherited-gzip"
+    write_gzip_wrapper "$root/targetbin/action-gzip"
+    GZIP="$root/targetbin/inherited-gzip"
+    for transport in podman no-section; do
+        rm -rf "$root/remote" "$root/host" "$root/gzip-commands" "$root/commands"
+        write_action "$transport"
+        sed -i "1i GZIP = $root/targetbin/action-gzip" "$root/action.conf"
+        sed -i 's/compress = no/compress = yes/' "$root/action.conf"
+        run run_handler pgsql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/remote/$(hostname)-all.sql.gz")" = 'dump contents' ]
+        [ "$(grep -Fxc "$root/targetbin/action-gzip|-n" "$root/gzip-commands")" -eq 2 ]
+        [ "$(wc -l < "$root/gzip-commands")" -eq 2 ]
+        [ "$(grep -Fxc "pg_dumpall|$root/work dir|target value|-U app_role" "$root/commands")" -eq 1 ]
+        if [ "$transport" = podman ]; then
+            [ "$(/bin/gzip -dc "$root/host/$(hostname)-all.sql.gz")" = 'dump contents' ]
+        fi
+    done
+}
+
 @test "PostgreSQL action backup and dump settings override inherited values" {
     for transport in podman no-section; do
         rm -rf "$root/action-pgsql" "$root/host"
@@ -506,6 +580,25 @@ assert_credentials_cleaned() {
         [ "$(/bin/gzip -dc "$root/action-pgsql/app.pg_dump.gz")" = 'dump contents' ]
         [ ! -e "$root/inherited-pgsql" ]
         grep -Fq "pg_dump|$root/work dir|target value|-U app_role --format=custom --compress=0 app" "$root/commands"
+    done
+}
+
+@test "PostgreSQL compressed dumps retain inherited GZIP when action omits it" {
+    write_gzip_wrapper "$root/targetbin/inherited-gzip"
+    GZIP="$root/targetbin/inherited-gzip"
+    for transport in podman no-section; do
+        rm -rf "$root/remote" "$root/host" "$root/gzip-commands" "$root/commands"
+        write_action "$transport"
+        sed -i 's/compress = no/compress = yes/' "$root/action.conf"
+        run run_handler pgsql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/remote/$(hostname)-all.sql.gz")" = 'dump contents' ]
+        [ "$(grep -Fxc "$root/targetbin/inherited-gzip|-n" "$root/gzip-commands")" -eq 2 ]
+        [ "$(wc -l < "$root/gzip-commands")" -eq 2 ]
+        [ "$(grep -Fxc "pg_dumpall|$root/work dir|target value|-U app_role" "$root/commands")" -eq 1 ]
+        if [ "$transport" = podman ]; then
+            [ "$(/bin/gzip -dc "$root/host/$(hostname)-all.sql.gz")" = 'dump contents' ]
+        fi
     done
 }
 

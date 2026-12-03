@@ -17,6 +17,7 @@ getconf MYSQL "$MYSQL"
 getconf MYSQLADMIN "$MYSQLADMIN"
 getconf MYSQLDUMP "$MYSQLDUMP"
 getconf MYSQLHOTCOPY "$MYSQLHOTCOPY"
+getconf GZIP "$GZIP"
 
 transport_init
 failed=0
