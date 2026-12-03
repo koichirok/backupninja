@@ -7,6 +7,9 @@
 getconf backupdir /var/backups/postgres
 getconf databases all
 getconf compress yes
+getconf PGSQLDUMPALL "$PGSQLDUMPALL"
+getconf PGSQLDUMP "$PGSQLDUMP"
+getconf PSQL "$PSQL"
 # format maps to pg_dump --format= option, old/default was plain
 getconf format plain
 

@@ -144,7 +144,14 @@ case "$name" in
         for dest do :; done
         echo hotcopy > "$dest/result" ;;
     gitlab-backup)
+        printf '%s|%s\n' "$backupdir" "$*" > "$AUDIT_ROOT/gitlab-args"
         printf '%s\n' "$GITLAB_BACKUP_PGPASSWORD" > "$AUDIT_ROOT/gitlab-password"
+        printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' \
+            "$GITLAB_BACKUP_PGHOST" "$GITLAB_BACKUP_PGUSER" "$GITLAB_BACKUP_PGPORT" \
+            "$GITLAB_BACKUP_PGPASSWORD" "$GITLAB_BACKUP_PGSSLMODE" "$GITLAB_BACKUP_PGSSLKEY" \
+            "$GITLAB_BACKUP_PGSSLCERT" "$GITLAB_BACKUP_PGSSLROOTCERT" \
+            "$GITLAB_BACKUP_PGSSLCRL" "$GITLAB_BACKUP_PGSSLCOMPRESSION" \
+            > "$AUDIT_ROOT/gitlab-pg-env"
         [ -z "$FAIL_DUMP" ] || exit 15
         mkdir -p "$AUDIT_ROOT/remote"
         echo archive > "$AUDIT_ROOT/remote/archive.tar" ;;
@@ -166,6 +173,9 @@ sqldump = yes
 compress = no
 dbusername = app_role
 dbpassword = private-test-value
+EOF
+    if [ "$1" != no-section ]; then
+        cat >> "$root/action.conf" <<EOF
 [transport]
 transport = $1
 container = database
@@ -176,7 +186,8 @@ workdir = $root/work dir
 environment = BACKUP_MODE=target value
 hostbackupdir = $root/host
 EOF
-    if [ "$1" = local ]; then
+    fi
+    if [ "$1" = local ] || [ "$1" = no-section ]; then
         export IN_TARGET=yes BACKUP_MODE="target value"
         export PATH="$root/targetbin:$PATH"
         cd "$root/work dir" || return
@@ -228,6 +239,140 @@ assert_credentials_cleaned() {
         [ "$(cat "$root/remote/sqldump/app.sql")" = previous ]
         [ "$(cat "$root/host/sqldump/app.sql")" = previous ]
         [ -z "$(find "$root/remote" -name '*.partial*' -print)" ]
+    done
+}
+
+@test "MySQL action MYSQL overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i MYSQL = /target-only/backupninja-missing-mysql' "$root/action.conf"
+        [ -x "$root/targetbin/mysql" ]
+        run run_handler mysql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal:"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-mysql' "$root/runtime.log"
+            grep -Fq ' sh backupninja-missing-mysql' "$root/runtime.log"
+        fi
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+    done
+}
+
+@test "MySQL action MYSQLADMIN overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i MYSQLADMIN = /target-only/backupninja-missing-mysqladmin' "$root/action.conf"
+        [ -x "$root/targetbin/mysqladmin" ]
+        run run_handler mysql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal:"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-mysqladmin' "$root/runtime.log"
+            grep -Fq ' sh backupninja-missing-mysqladmin' "$root/runtime.log"
+        fi
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+    done
+}
+
+@test "MySQL action MYSQLDUMP overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i MYSQLDUMP = /target-only/backupninja-missing-mysqldump' "$root/action.conf"
+        [ -x "$root/targetbin/mysqldump" ]
+        run run_handler mysql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal:"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-mysqldump' "$root/runtime.log"
+            grep -Fq ' sh backupninja-missing-mysqldump' "$root/runtime.log"
+        fi
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+    done
+}
+
+@test "MySQL action MYSQLHOTCOPY overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '/dbusername =/d; /dbpassword =/d; s/sqldump = yes/sqldump = no/; /sqldump =/a hotcopy = yes' "$root/action.conf"
+        sed -i '1i MYSQLHOTCOPY = /target-only/backupninja-missing-mysqlhotcopy' "$root/action.conf"
+        [ -x "$root/targetbin/mysqlhotcopy" ]
+        run run_handler mysql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal:"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-mysqlhotcopy' "$root/runtime.log"
+            grep -Fq ' sh backupninja-missing-mysqlhotcopy' "$root/runtime.log"
+        fi
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+    done
+}
+
+@test "MySQL action backup and dump settings override inherited values" {
+    for transport in podman no-section; do
+        rm -rf "$root/action-mysql" "$root/host"
+        rm -f "$root/commands" "$root/credentials"
+        write_action "$transport"
+        export backupdir="$root/inherited-mysql" databases=all compress=no \
+            sqldumpoptions=--inherited-options dbhost=inherited-dbhost \
+            dbusername=inherited-role dbpassword=inherited-password \
+            hostbackupdir="$root/inherited-host"
+        sed -i "s|^backupdir = .*|backupdir = $root/action-mysql|; s/^databases = .*/databases = app/; s/^compress = .*/compress = yes/; s/^dbusername = .*/dbusername = action-role/; s/^dbpassword = .*/dbpassword = action-password/" "$root/action.conf"
+        if [ "$transport" = no-section ]; then
+            printf '%s\n' 'dbhost = action-dbhost' >> "$root/action.conf"
+        else
+            sed -i '/^\[transport\]/i dbhost = action-dbhost' "$root/action.conf"
+        fi
+        if [ "$transport" = no-section ]; then
+            printf '%s\n' 'sqldumpoptions = --action-options' >> "$root/action.conf"
+        else
+            sed -i '/^\[transport\]/i sqldumpoptions = --action-options' "$root/action.conf"
+        fi
+
+        run run_handler mysql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/action-mysql/sqldump/app.sql.gz")" = 'dump contents' ]
+        [ ! -e "$root/inherited-mysql" ]
+        grep -Fq -- '--action-options' "$root/commands"
+        if grep -Fq -- '--inherited-options' "$root/commands"; then false; fi
+        grep -Fxq 'user="action-role"' "$root/credentials"
+        grep -Fxq 'password="action-password"' "$root/credentials"
+        grep -Fxq 'host="action-dbhost"' "$root/credentials"
+        if grep -Fq 'inherited-password' "$root/credentials"; then false; fi
+        if [ "$transport" = podman ]; then
+            [ "$(/bin/gzip -dc "$root/host/sqldump/app.sql.gz")" = 'dump contents' ]
+            [ ! -e "$root/inherited-host" ]
+        fi
+    done
+}
+
+@test "MySQL action user and configfile override inherited values" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '/dbusername =/d; /dbpassword =/d' "$root/action.conf"
+        echo '[client]' > "$root/home/.my.cnf"
+        export user=dbos
+        sed -i '1i user = otheros' "$root/action.conf"
+        export MOCK_UID=0 ALLOW_SU=yes
+        run run_handler mysql
+        [ "$status" -eq 0 ]
+        grep -q 'otheros$' "$root/su.log"
+        unset ALLOW_SU
+        export MOCK_UID=1001
+
+        rm -f "$root/su.log" "$root/commands"
+        rm -rf "$root/remote" "$root/host"
+        unset user
+        export configfile="$root/inherited.cnf"
+        sed -i '/^user = otheros$/d' "$root/action.conf"
+        sed -i "1i configfile = $root/action.cnf" "$root/action.conf"
+        run run_handler mysql
+        [ "$status" -eq 0 ]
+        grep -Fq -- "--defaults-extra-file=$root/action.cnf" "$root/commands"
+        ! grep -Fq "$root/inherited.cnf" "$root/commands"
     done
 }
 
@@ -285,6 +430,82 @@ assert_credentials_cleaned() {
         run run_handler mysql
         [ "$status" -eq 0 ]
         grep -Fq -- "--defaults-extra-file=$root/home/.my.cnf" "$root/commands"
+    done
+}
+
+@test "PostgreSQL action PGSQLDUMPALL overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i PGSQLDUMPALL = /target-only/backupninja-missing-pg-dumpall\nformat = plain' "$root/action.conf"
+        [ -x "$root/targetbin/pg_dumpall" ]
+        run run_handler pgsql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal: Can't find"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-pg-dumpall' "$root/runtime.log"
+        fi
+        [[ "$output" != *"dump contents"* ]]
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+        [ ! -e "$root/host" ]
+    done
+}
+
+@test "PostgreSQL action PGSQLDUMP overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i PGSQLDUMP = /target-only/backupninja-missing-pg-dump\nformat = plain' "$root/action.conf"
+        sed -i 's/databases = all/databases = app/' "$root/action.conf"
+        [ -x "$root/targetbin/pg_dump" ]
+        run run_handler pgsql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal: Can't find"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/backupninja-missing-pg-dump' "$root/runtime.log"
+        fi
+        [[ "$output" != *"dump contents"* ]]
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+        [ ! -e "$root/host" ]
+    done
+}
+
+@test "PostgreSQL action PSQL overrides the global executable" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        sed -i '1i PSQL = /target-only/backupninja-missing-psql\nformat = custom' "$root/action.conf"
+        [ -x "$root/targetbin/pg_dumpall" ]
+        [ -x "$root/targetbin/pg_dump" ]
+        [ -x "$root/targetbin/psql" ]
+        run run_handler pgsql
+        [ "$status" -eq 2 ]
+        [[ "$output" = *"Fatal: Can't find"* ]]
+        if [ "$transport" = podman ]; then
+            grep -Fq ' sh /target-only/pg_dumpall' "$root/runtime.log"
+            grep -Fq ' sh /target-only/pg_dump' "$root/runtime.log"
+            grep -Fq ' sh /target-only/backupninja-missing-psql' "$root/runtime.log"
+        fi
+        [[ "$output" != *"dump contents"* ]]
+        [ ! -e "$root/commands" ]
+        [ ! -e "$root/remote" ]
+        [ ! -e "$root/host" ]
+    done
+}
+
+@test "PostgreSQL action backup and dump settings override inherited values" {
+    for transport in podman no-section; do
+        rm -rf "$root/action-pgsql" "$root/host"
+        rm -f "$root/commands"
+        write_action "$transport"
+        export backupdir="$root/inherited-pgsql" databases=all compress=no \
+            dbusername=inherited-role format=plain
+        sed -i "s|^backupdir = .*|backupdir = $root/action-pgsql|; s/^databases = .*/databases = app/; s/^compress = .*/compress = yes/" "$root/action.conf"
+        sed -i '1i format = custom' "$root/action.conf"
+        run run_handler pgsql
+        [ "$status" -eq 0 ]
+        [ "$(/bin/gzip -dc "$root/action-pgsql/app.pg_dump.gz")" = 'dump contents' ]
+        [ ! -e "$root/inherited-pgsql" ]
+        grep -Fq "pg_dump|$root/work dir|target value|-U app_role --format=custom --compress=0 app" "$root/commands"
     done
 }
 
@@ -354,6 +575,59 @@ assert_credentials_cleaned() {
         if [ "$transport" != local ]; then
             run grep -Fq 'secret with' "$root/runtime.log"
             [ "$status" -eq 1 ]
+            [ "$(cat "$root/host/archive.tar")" = archive ]
+        fi
+    done
+}
+
+@test "GitLab action PostgreSQL connection and SSL settings override inherited values" {
+    local_keys=(pghost pguser pgport pgpassword pgsslmode pgsslkey pgsslcert pgsslrootcert pgsslcrl pgsslcompression)
+    env_keys=(GITLAB_BACKUP_PGHOST GITLAB_BACKUP_PGUSER GITLAB_BACKUP_PGPORT GITLAB_BACKUP_PGPASSWORD GITLAB_BACKUP_PGSSLMODE GITLAB_BACKUP_PGSSLKEY GITLAB_BACKUP_PGSSLCERT GITLAB_BACKUP_PGSSLROOTCERT GITLAB_BACKUP_PGSSLCRL GITLAB_BACKUP_PGSSLCOMPRESSION)
+    for transport in podman no-section; do
+        write_action "$transport"
+        for i in "${!local_keys[@]}"; do
+            export "${env_keys[$i]}=inherited-upper-$i" "${local_keys[$i]}=inherited-lower-$i"
+            if [ "$transport" = no-section ]; then
+                printf '%s = action-value-%s\n' "${local_keys[$i]}" "$i" >> "$root/action.conf"
+            else
+                sed -i "/^\\[transport\\]/i ${local_keys[$i]} = action-value-$i" "$root/action.conf"
+            fi
+        done
+
+        run run_handler gitlab
+        [ "$status" -eq 0 ]
+        actual_pg_env=$(cat "$root/gitlab-pg-env")
+        [ "$actual_pg_env" = 'action-value-0|action-value-1|action-value-2|action-value-3|action-value-4|action-value-5|action-value-6|action-value-7|action-value-8|action-value-9' ] || {
+            printf 'Unexpected child PostgreSQL environment: %s\n' "$actual_pg_env" >&2
+            false
+        }
+        [[ "$output" != *inherited-* ]]
+    done
+}
+
+@test "GitLab action backup options override inherited values" {
+    for transport in podman no-section; do
+        write_action "$transport"
+        export backupdir="$root/inherited-gitlab" cron=no trace=no strategy=invalid \
+            filename=inherited-filename gzip_rsyncable=no skip=inherited-skip skip_tar=no \
+            max_concurrency=inherited-max max_storage_concurrency=inherited-storage \
+            remote_directory=inherited-directory
+        sed -i "s|^backupdir = .*|backupdir = $root/remote|" "$root/action.conf"
+        for setting in 'cron = yes' 'trace = yes' \
+            'strategy = copy' 'filename = action backup.tar' 'gzip_rsyncable = yes' \
+            'skip = artifacts uploads' 'skip_tar = yes' 'max_concurrency = 3' \
+            'max_storage_concurrency = 2' 'remote_directory = /action/backups'; do
+            if [ "$transport" = no-section ]; then
+                printf '%s\n' "$setting" >> "$root/action.conf"
+            else
+                sed -i "/^\\[transport\\]/i $setting" "$root/action.conf"
+            fi
+        done
+
+        run run_handler gitlab
+        [ "$status" -eq 0 ]
+        [[ "$(cat "$root/gitlab-args")" = "$root/remote|create CRON=1 --trace STRATEGY=copy BACKUP=action backup.tar GZIP_RSYNCABLE=yes SKIP=artifacts,uploads,tar GITLAB_BACKUP_MAX_CONCURRENCY=3 GITLAB_BACKUP_MAX_STORAGE_CONCURRENCY=2 DIRECTORY=/action/backups" ]]
+        if [ "$transport" = podman ]; then
             [ "$(cat "$root/host/archive.tar")" = archive ]
         fi
     done

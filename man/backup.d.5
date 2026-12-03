@@ -158,6 +158,17 @@ the executable's basename in its PATH. Unsupported GZIP_OPTS are dropped with
 a warning (BusyBox gzip lacks the default --rsyncable option). Set GZIP_OPTS
 to portable options such as -n in backupninja.conf to avoid that warning.
 
+The MySQL action can set MYSQL, MYSQLADMIN, MYSQLDUMP, and MYSQLHOTCOPY to
+override the corresponding command paths from backupninja.conf for that
+action. Unset action values retain the global defaults.
+
+The PostgreSQL action can set PGSQLDUMPALL, PGSQLDUMP, and PSQL to override
+the corresponding command paths from backupninja.conf for that action. Unset
+action values retain the global defaults.
+
+These action command settings take precedence both with container transports
+and with the default local execution (when no [transport] section is present).
+
 The pgsql handler runs commands as the system user PGSQLUSER. Set dbusername
 in the action file when the PostgreSQL role differs from that user.
 The container transport can run as root or directly as PGSQLUSER. The latter

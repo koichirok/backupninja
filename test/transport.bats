@@ -13,7 +13,10 @@ write_mock_runtime() {
     cat > "${BATS_TEST_TMPDIR}/bin/$1" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@" >> "$TRANSPORT_LOG"
-if [ "$1" = compose ] && [ "$2" = config ] && [ "$3" = --services ]; then
+[ -z "$TRANSPORT_ARGS" ] || printf '<%s>\n' "$@" >> "$TRANSPORT_ARGS"
+[ -z "$TRANSPORT_PWD" ] || printf '%s\n' "$PWD" >> "$TRANSPORT_PWD"
+if { [ "$1" = compose ] && [ "$2" = config ] && [ "$3" = --services ]; } || \
+   { [ "$1" = config ] && [ "$2" = --services ]; }; then
     echo database
 elif [ "$1" = compose ] && [ "$2" = ps ] && [ "$3" = -q ]; then
     echo container-id
@@ -58,6 +61,71 @@ EOF
     [ "$status" -eq 0 ]
     run grep -Fx 'argument with spaces' "$TRANSPORT_LOG"
     [ "$status" -eq 0 ]
+}
+
+@test "transport action options override inherited values and select configured runtimes" {
+    export TRANSPORT_LOG="${BATS_TEST_TMPDIR}/transport.log"
+    export TRANSPORT_ARGS="${BATS_TEST_TMPDIR}/transport.args"
+    export TRANSPORT_PWD="${BATS_TEST_TMPDIR}/transport.pwd"
+    write_mock_runtime podman
+    write_mock_runtime docker-compose
+    mkdir "${BATS_TEST_TMPDIR}/action project"
+    export container=inherited-container user=inherited-user workdir=/inherited-work \
+        environment=INHERITED=yes projectdir="${BATS_TEST_TMPDIR}/missing-project" \
+        service=inherited-service docker_compose=missing-compose podman=missing-podman \
+        docker=missing-docker transport=local
+
+    cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
+[transport]
+transport = podman
+container = action-container
+user = action-user
+workdir = /action-work
+environment = ACTION_MODE=selected
+podman = podman
+EOF
+    transport_init
+    [ "${transport_name:-}" = podman ]
+    runcmd printf result
+    grep -Fxq '<action-container>' "$TRANSPORT_ARGS"
+    grep -Fxq '<action-user>' "$TRANSPORT_ARGS"
+    grep -Fxq '</action-work>' "$TRANSPORT_ARGS"
+    grep -Fxq '<ACTION_MODE=selected>' "$TRANSPORT_ARGS"
+    if grep -q inherited "$TRANSPORT_ARGS"; then false; fi
+
+    : > "$TRANSPORT_ARGS"
+    write_mock_runtime docker
+    cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
+[transport]
+transport = docker
+container = action-container
+docker = docker
+EOF
+    transport_init
+    runcmd printf result
+    grep -Fxq '<action-container>' "$TRANSPORT_ARGS"
+    if grep -q inherited "$TRANSPORT_ARGS"; then false; fi
+
+    : > "$TRANSPORT_ARGS"
+    : > "$TRANSPORT_PWD"
+    cat > "${BATS_TEST_TMPDIR}/transport.conf" <<EOF
+[transport]
+transport = docker-compose
+projectdir = ${BATS_TEST_TMPDIR}/action project
+service = database
+user = action-user
+workdir = /action-work
+environment = ACTION_MODE=selected
+docker_compose = docker-compose
+EOF
+    transport_init
+    runcmd printf result
+    grep -Fxq '<database>' "$TRANSPORT_ARGS"
+    grep -Fxq '<action-user>' "$TRANSPORT_ARGS"
+    grep -Fxq '</action-work>' "$TRANSPORT_ARGS"
+    grep -Fxq '<ACTION_MODE=selected>' "$TRANSPORT_ARGS"
+    if grep -q inherited "$TRANSPORT_ARGS"; then false; fi
+    grep -Fxq "${BATS_TEST_TMPDIR}/action project" "$TRANSPORT_PWD"
 }
 
 @test "docker compose validates the service and wraps commands" {
